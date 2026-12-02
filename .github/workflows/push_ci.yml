@@ -28,8 +28,9 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 3 https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz | tar xz -C "$HOME/.cargo/bin" --strip-components=1
           cargo ndk --version
-          sdkmanager --install "ndk;25.2.9519653"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/25.2.9519653" >> "$GITHUB_ENV"
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          test -f "$ndk/source.properties"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
       - name: Compile standalone launcher
         env:
           OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
@@ -44,7 +45,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs dist/SAM-Edition-V5.apk
           "$tools/aapt" dump badging dist/SAM-Edition-V5.apk > dist/package.txt
           grep -E "^package: name='com.sam.edition'.*versionName='5.0'" dist/package.txt
-          grep -Fx "native-code: 'arm64-v8a'" dist/package.txt
+          grep -Ex "native-code: 'arm64-v8a'[[:space:]]*" dist/package.txt
           grep -Fx "sdkVersion:'26'" dist/package.txt
           python3 - <<'PY'
           import zipfile
@@ -77,3 +78,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v5.0-preview-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" dist/SAM-Edition-V5.apk dist/SHA256SUMS dist/package.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "SAM Edition 5.0 · ARM64 test build" --notes "Developer test APK. See README.md at this revision for setup, signing and device-test status."
+
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: SAM-Edition-V5
+          path: dist
+      - name: Enable hardware acceleration for the disposable test device
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_3a
+          script: bash .github/android-smoke.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-smoke-evidence
+          path: smoke/
