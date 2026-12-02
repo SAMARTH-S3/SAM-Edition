@@ -174,7 +174,7 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
         ) {
-            TopBar(
+            if (!inLauncherScreen || !taskRunning) TopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(40.dp),
@@ -242,6 +242,7 @@ fun MainScreen(
                     changeTasksExpandedState()
                 }
             }
+            com.movtery.zalithlauncher.ui.screens.content.SamNavigation(screenBackStackModel)
         }
     }
 }
@@ -530,28 +531,8 @@ private fun NavigationUI(
                 entry<NormalNavKey.LauncherMain> {
                     LauncherScreen(
                         backStackViewModel = screenBackStackModel,
-                        navigateToVersions = navigateToVersions,
                         onLaunchGame = { version ->
-                            eventViewModel.sendEvent(
-                                EventViewModel.Event.Launch.Game(version)
-                            )
-                        },
-                        onQuickPlayServer = { version, address ->
-                            val target = (version ?: VersionsManager.currentVersion.value)?.takeIf { it.isValid() }
-                            if (target != null) {
-                                eventViewModel.sendEvent(
-                                    EventViewModel.Event.Launch.PlayServer(target, address)
-                                )
-                            } else {
-                                eventViewModel.sendToast(androidText(R.string.game_launch_no_version))
-                                screenBackStackModel.mainScreen.navigateTo(NormalNavKey.VersionsManager)
-                            }
-                        },
-                        onOpenLink = {
-                            eventViewModel.sendEvent(EventViewModel.Event.OpenLink(it))
-                        },
-                        startGuideOnce = { keys ->
-                            eventViewModel.sendStartGuideOnce(keys)
+                            eventViewModel.sendEvent(EventViewModel.Event.Launch.Game(version))
                         }
                     )
                 }

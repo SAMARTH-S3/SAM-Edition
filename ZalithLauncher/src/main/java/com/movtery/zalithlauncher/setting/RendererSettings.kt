@@ -50,7 +50,9 @@ object RendererSettings : SettingsRegistry() {
     /**
      * 分辨率
      */
-    val resolutionRatio = intSetting("resolutionRatio", 100, 25..300)
+    val samProfile = stringSetting("samPerformanceProfile", "BALANCED")
+
+    val resolutionRatio = intSetting("resolutionRatio", 85, 25..300)
 
     /**
      * 分辨率规则

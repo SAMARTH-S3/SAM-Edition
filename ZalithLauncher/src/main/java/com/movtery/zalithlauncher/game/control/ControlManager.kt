@@ -154,8 +154,11 @@ object ControlManager {
         context: Context
     ) = withContext(Dispatchers.IO) {
         try {
-            val file = getNewRandomFile()
-            context.copyAssetFile(fileName = "default_layout.json", output = file, overwrite = false)
+            val dir = PathManager.DIR_CONTROL_LAYOUTS
+            for (asset in listOf("default_layout.json", "sam_left.json", "sam_dpad.json")) {
+                context.copyAssetFile(fileName = asset, output = File(dir, asset), overwrite = false)
+            }
+            ControlSettings.controlLayout.save("default_layout.json")
         } catch (e: Exception) {
             Logger.warning(TAG, "Failed to unpack default control layout", e)
         }

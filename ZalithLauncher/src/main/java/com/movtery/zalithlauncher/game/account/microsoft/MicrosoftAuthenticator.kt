@@ -103,6 +103,7 @@ const val MINECRAFT_SERVICES_URL = "https://api.minecraftservices.com"
  * 设备代码用于在单独的设备或浏览器上授权用户
  */
 suspend fun fetchDeviceCodeResponse(context: CoroutineContext): DeviceCodeResponse = coroutineScope {
+    check(BuildKeys.OAUTH_CLIENT_ID.isNotBlank()) { "This build needs a registered Microsoft application ID. Local profiles are available from Accounts." }
     withRetry {
         submitForm(
             url = "$MICROSOFT_AUTH_URL$TENANT/oauth2/v2.0/devicecode",

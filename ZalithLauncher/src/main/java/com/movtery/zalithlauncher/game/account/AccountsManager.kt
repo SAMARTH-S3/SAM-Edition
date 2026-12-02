@@ -94,7 +94,12 @@ object AccountsManager {
     }
 
     private suspend fun suspendReloadAccounts() {
-        val loadedAccounts = accountDao.getAllAccounts()
+        val loadedAccounts = accountDao.getAllAccounts().mapNotNull { row ->
+            runCatching { AccountVault.transform(row, reading = true) }.getOrElse {
+                Logger.warning(TAG, "Could not open saved credentials for profile " + row.uniqueUUID)
+                null
+            }
+        }
         _accounts.clear()
         _accounts.addAll(loadedAccounts)
 
@@ -248,7 +253,7 @@ object AccountsManager {
      */
     suspend fun suspendSaveAccount(account: Account) {
         runCatching {
-            accountDao.saveAccount(account)
+            accountDao.saveAccount(AccountVault.transform(account, reading = false))
             Logger.info(TAG, "Saved account: ${account.username}")
             //同时设置当前账号
             setCurrentAccountInternal(account)

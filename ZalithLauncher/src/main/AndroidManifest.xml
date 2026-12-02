@@ -35,7 +35,7 @@
         android:appCategory="game"
         android:supportsRtl="true"
         android:isGame="true"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:hasFragileUserData="true"
         android:resizeableActivity="true"
         android:usesCleartextTraffic="true"

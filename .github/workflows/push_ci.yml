@@ -1,19 +1,79 @@
-name: Build CI
-
+name: SAM Edition ARM64
 on:
-  push:
-    branches:
-      - '**'
   workflow_dispatch:
-
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: sam-arm64-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  Build:
-    uses: ./.github/workflows/build.yml
-    with:
-      variant: Debug
-    secrets:
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-      OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
-      CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
-      LEGAL_DOCS_TOKEN: ${{ secrets.LEGAL_DOCS_TOKEN }}
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Install Android Rust tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz | tar xz -C "$HOME/.cargo/bin" --strip-components=1
+          cargo ndk --version
+          sdkmanager --install "ndk;25.2.9519653"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/25.2.9519653" >> "$GITHUB_ENV"
+      - name: Compile standalone launcher
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: bash gradlew :ZalithLauncher:assembleDebug -Darch=arm64
+      - name: Verify Android package and native runtime payloads
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp ZalithLauncher/build/outputs/apk/debug/*.apk dist/SAM-Edition-V5.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs dist/SAM-Edition-V5.apk
+          "$tools/aapt" dump badging dist/SAM-Edition-V5.apk > dist/package.txt
+          grep -E "^package: name='com.sam.edition'.*versionName='5.0'" dist/package.txt
+          grep -Fx "native-code: 'arm64-v8a'" dist/package.txt
+          grep -Fx "sdkVersion:'26'" dist/package.txt
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('dist/SAM-Edition-V5.apk') as apk:
+              assert apk.testzip() is None
+              for j in (8,17,21,25):
+                  for a in ('universal','bin-arm64'):
+                      assert apk.getinfo(f'assets/runtimes/jre-{j}/{a}.tar.xz').file_size > 1024
+              assert any(n.startswith('lib/arm64-v8a/') and n.endswith('.so') for n in apk.namelist())
+          PY
+          (cd dist && sha256sum SAM-Edition-V5.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SAM-Edition-V5
+          path: dist/
+          if-no-files-found: error
+  publish-preview:
+    needs: apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: SAM-Edition-V5
+          path: dist
+      - name: Publish downloadable test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v5.0-preview-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" dist/SAM-Edition-V5.apk dist/SHA256SUMS dist/package.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "SAM Edition 5.0 · ARM64 test build" --notes "Developer test APK. See README.md at this revision for setup, signing and device-test status."

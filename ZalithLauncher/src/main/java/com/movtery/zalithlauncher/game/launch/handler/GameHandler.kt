@@ -34,6 +34,7 @@ import com.movtery.zalithlauncher.game.input.EfficientAndroidLWJGLKeycode
 import com.movtery.zalithlauncher.game.input.LWJGLCharSender
 import com.movtery.zalithlauncher.game.launch.GameLauncher
 import com.movtery.zalithlauncher.game.launch.LaunchConfig
+import com.movtery.zalithlauncher.game.launch.SamPerformance
 import com.movtery.zalithlauncher.game.launch.MCOptions
 import com.movtery.zalithlauncher.game.launch.loadLanguage
 import com.movtery.zalithlauncher.game.sdl.SdlBridge
@@ -95,6 +96,8 @@ class GameHandler(
         ZLBridge.setupBridgeWindow(surface)
 
         MCOptions.setup(activity, version)
+
+        SamPerformance.applyTo(version)
 
         MCOptions.apply {
             set("fullscreen", "false")
