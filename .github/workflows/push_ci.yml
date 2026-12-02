@@ -80,15 +80,52 @@ jobs:
           gh release create "v5.0-preview-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" dist/SAM-Edition-V5.apk dist/SHA256SUMS dist/package.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "SAM Edition 5.0 · ARM64 test build" --notes "Developer test APK. See README.md at this revision for setup, signing and device-test status."
 
   emulator:
-    needs: apk
+    # Build an actual x86_64 test APK, not the ARM64 phone APK.
+    # Keep the ARM64 release and its independent package checks unchanged.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
+      - uses: actions/setup-java@v5
         with:
-          name: SAM-Edition-V5
-          path: dist
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Install Android Rust tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz | tar xz -C "$HOME/.cargo/bin" --strip-components=1
+          cargo ndk --version
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          test -f "$ndk/source.properties"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Compile matching x86_64 launcher for emulator
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: bash gradlew :ZalithLauncher:assembleDebug -Darch=x86_64
+      - name: Verify emulator APK architecture and runtimes
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # The smoke script uses this local filename; this APK is never published.
+          cp ZalithLauncher/build/outputs/apk/debug/*-x86_64.apk dist/SAM-Edition-V5.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose dist/SAM-Edition-V5.apk
+          "$tools/aapt" dump badging dist/SAM-Edition-V5.apk > dist/emulator-package.txt
+          grep -Ex "native-code: 'x86_64'[[:space:]]*" dist/emulator-package.txt
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('dist/SAM-Edition-V5.apk') as apk:
+              assert apk.testzip() is None
+              for j in (8,17,21,25):
+                  for a in ('universal','bin-x86_64'):
+                      assert apk.getinfo(f'assets/runtimes/jre-{j}/{a}.tar.xz').file_size > 1024
+          PY
       - name: Enable hardware acceleration for the disposable test device
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
